@@ -36,7 +36,7 @@ DATA = Path("data")
 OUT_F, OUT_I = DATA / "forward", DATA / "inverse"
 
 # ---- raw sources (where the training scripts write) -------------------------------
-FORWARD_T = (0.1,)          # T = 1 is being redone: add 1.0 when its runs exist
+FORWARD_T = (0.1, 1.0)      # T = 1 recompiled on 03/12/2026 from the raw files of commit 1c2412dd5~1
 SWEEP = DATA / "Forward/CBPF_qubit_sweep_quantum_classical_fixed_validation_results/qubit_sweep_runs.csv"
 CLASSICAL_NCOL = DATA / "Forward/classical_same_protocol_ncol/qubit_sweep_runs.csv"
 EXACT_NCOL = {3: "CBPF_quantum_exact_results_Brickwork3", 5: "CBPF_quantum_exact_results__Brickwork5",
