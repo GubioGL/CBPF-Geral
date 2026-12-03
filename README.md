@@ -1,7 +1,7 @@
 # Hybrid quantum physics-informed neural networks with a fixed quantum layer for forward and inverse problems
 
 <p align="center">
-  <img src="plots/hqpinn_burgers.gif" alt="HQPINN: classical pre-net, fixed quantum layer and classical post-net, learning the viscous Burgers solution; the points are the HQPINN trained with ibm_berlin (T = 0.1) and ibm_aachen (T = 1) in the loop" width="880">
+  <img src="plots/hqpinn_burgers.svg" alt="HQPINN: classical pre-net, fixed quantum layer and classical post-net, learning the viscous Burgers solution; the points are the HQPINN trained with ibm_berlin (T = 0.1) and ibm_aachen (T = 1) in the loop" width="880">
 </p>
 
 ## Abstract

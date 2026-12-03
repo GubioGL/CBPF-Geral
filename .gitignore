@@ -19,6 +19,8 @@ tmp/
 *.jpeg
 *.gif
 *.svg
+# the README animation is the one image that has to reach GitHub
+!plots/hqpinn_burgers.svg
 
 # Git bundles of the two repositories merged here: a local safety copy
 archive/
