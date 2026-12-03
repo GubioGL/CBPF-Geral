@@ -1,7 +1,8 @@
 # Hybrid quantum physics-informed neural networks with a fixed quantum layer for forward and inverse problems
 
 <p align="center">
-  <img src="plots/hqpinn_burgers.svg" alt="HQPINN: classical pre-net, fixed quantum layer and classical post-net, learning the viscous Burgers solution; the points are the HQPINN trained with ibm_berlin (T = 0.1) and ibm_aachen (T = 1) in the loop" width="880">
+  <img src="plots/hqpinn_network.gif" alt="Hybrid network: a classical network feeds qubits (Bloch spheres), a second classical network reads them out, and the loss is minimised by gradient descent" width="59%">
+  <img src="plots/hqpinn_burgers.svg" alt="The viscous Burgers solution learned by the HQPINN; the points are the HQPINN trained with ibm_berlin (T = 0.1) and ibm_aachen (T = 1) in the loop" width="39%">
 </p>
 
 ## Abstract
@@ -61,7 +62,8 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt
 | `plots/fig7_inv_qpu.py` | Fig. 7 | inverse: learned ν, loss terms and u(x,T); FakeAachen and ibm_aachen |
 | `plots/figC1_inv_long_twin.py` | Fig. 8 (Appendix C) | inverse, 20 000 epochs: error of ν and of u vs width n |
 | `plots/figS_chip_aachen.py` | Supplemental | the 10-qubit chains of the inverse run on ibm_aachen |
-| `plots/anim_hqpinn.py` | README | the animation above |
+| `plots/anim_network.py` | README | left half of the animation: renders `plots/hqpinn_network.html` to a GIF (needs google-chrome and ffmpeg) |
+| `plots/anim_hqpinn.py` | README | right half of the animation: u(x,t) and the QPU points, animated SVG |
 
 New training runs reach `data/` through `run/compile_results.py`. The scripts that use `qiskit_aer` need
 `source run/env.sh` first (it preloads the `libgomp` of qiskit_aer and torch).

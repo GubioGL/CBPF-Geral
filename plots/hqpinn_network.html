@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hybrid quantum–classical neural network</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=STIX+Two+Text:ital@0;1&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1a1d22; --muted: #5d6673; --line: #dfe4ea;
+    --accent: #1878eb; --btn: #f2f5f9; --btn-hover: #e6ecf3; --stage: #ffffff;
+    box-sizing: border-box;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1216; --fg: #e7eaef; --muted: #98a2af; --line: #2a313b;
+      --accent: #5ba7ff; --btn: #1b2027; --btn-hover: #252c35;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f1216; --fg: #e7eaef; --muted: #98a2af; --line: #2a313b;
+    --accent: #5ba7ff; --btn: #1b2027; --btn-hover: #252c35;
+  }
+  *, *::before, *::after { box-sizing: inherit; }
+  html { scroll-padding-top: env(safe-area-inset-top, 0px); }
+  html, body { margin: 0; }
+  html { height: 100%; }
+  body {
+    background: var(--bg); color: var(--fg);
+    font-family: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    min-height: 100%;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: clamp(8px, 2.5vw, 32px);
+  }
+  main { width: 100%; max-width: 1600px; }
+  .stage {
+    position: relative; width: 100%; aspect-ratio: 16 / 9;
+    background: var(--stage); overflow: hidden;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .stage { border-radius: 10px; } }
+  :root[data-theme="dark"] .stage { border-radius: 10px; }
+  canvas { display: block; width: 100%; height: 100%; }
+  .stage:fullscreen { display: flex; align-items: center; justify-content: center; background: #ffffff; border-radius: 0; }
+  .stage:fullscreen canvas { width: min(100vw, 177.78vh); height: min(56.25vw, 100vh); }
+  .bar {
+    display: flex; align-items: center; gap: 14px;
+    margin-top: 14px; padding: 0 2px;
+  }
+  .bar h1 {
+    margin: 0 auto 0 0; font-size: 15px; font-weight: 500; letter-spacing: 0;
+    color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .controls { display: flex; align-items: center; gap: 10px; flex: 0 1 460px; min-width: 0; }
+  button {
+    appearance: none; border: 1px solid var(--line); background: var(--btn); color: var(--fg);
+    height: 34px; min-width: 34px; padding: 0 12px; border-radius: 8px;
+    font: 500 13px/1 "Inter", "Helvetica Neue", Arial, sans-serif; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  button:hover { background: var(--btn-hover); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button svg { width: 14px; height: 14px; fill: currentColor; }
+  input[type=range] { flex: 1 1 auto; min-width: 60px; accent-color: var(--accent); height: 34px; margin: 0; }
+  .time { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted); width: 74px; text-align: right; white-space: nowrap; }
+  @media (max-width: 640px) {
+    .bar { flex-wrap: wrap; }
+    .bar h1 { flex: 1 1 100%; }
+    .controls { flex: 1 1 100%; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="stage" id="stage">
+    <canvas id="cv" role="img" aria-label="Animated diagram: numbers flow into a classical neural network, through three Bloch spheres whose state vectors rotate, through a second neural network, and into a loss landscape where a gradient-descent path rolls into a valley."></canvas>
+  </div>
+  <div class="bar">
+    <h1>Hybrid quantum–classical neural network</h1>
+    <div class="controls">
+      <button id="play" aria-label="Pause"><svg viewBox="0 0 16 16" id="playIcon"><rect x="3" y="2" width="3.5" height="12" rx="1"/><rect x="9.5" y="2" width="3.5" height="12" rx="1"/></svg></button>
+      <input id="scrub" type="range" min="0" max="8000" step="10" value="0" aria-label="Animation time">
+      <span class="time" id="time">0.0 / 8.0 s</span>
+      <button id="fs" aria-label="Full screen"><svg viewBox="0 0 16 16"><path d="M2 2h4.5v1.8H3.8v2.7H2zM9.5 2H14v4.5h-1.8V3.8H9.5zM2 9.5h1.8v2.7h2.7V14H2zM12.2 9.5H14V14H9.5v-1.8h2.7z"/></svg></button>
+    </div>
+  </div>
+</main>
+<script>
+/* Hybrid quantum-classical neural network — animation core.
+   Pure canvas-2D drawing; works in the browser and in node-canvas.
+   draw(ctx, t) renders the frame at loop time t (seconds, 0..T). */
+function createHQNN(opts) {
+  opts = opts || {};
+  const makeCanvas = opts.makeCanvas;
+  const W = 1920, H = 1080, T = 8.0;
+  const SANS = opts.sans || '"Inter", "Helvetica Neue", Helvetica, Arial, sans-serif';
+  const SERIF = opts.serif || '"STIX Two Text", "Times New Roman", Times, serif';
+
+  // ---------- palette ----------
+  const INK = '#15181d';
+  const NEURON = [140, 200, 242];
+  const NEURON_LIT = [52, 150, 240];
+  const GLOW = [24, 138, 255];
+
+  // ---------- helpers ----------
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+  const easeInOut = t => { t = clamp(t, 0, 1); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
+  const mixRGB = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+  const rgb = (c, a) => a === undefined
+    ? `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`
+    : `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a.toFixed(3)})`;
+  // activation envelope: rise, hold, smooth decay — always returns to exactly 0
+  function env(t, t0, rise, hold, dec) {
+    const d = t - t0;
+    if (d <= 0) return 0;
+    if (d < rise) return smooth(d / rise);
+    if (d < rise + hold) return 1;
+    return 1 - smooth((d - rise - hold) / dec);
+  }
+
+  // ---------- sprites ----------
+  function radialSprite(stops) {
+    const c = makeCanvas(128, 128), g = c.getContext('2d');
+    const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    stops.forEach(s => gr.addColorStop(s[0], s[1]));
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    return c;
+  }
+  const pulseSprite = radialSprite([
+    [0, 'rgba(255,255,255,1)'], [0.1, 'rgba(225,242,255,1)'],
+    [0.26, 'rgba(70,165,255,0.85)'], [0.55, 'rgba(24,138,255,0.25)'], [1, 'rgba(24,138,255,0)']]);
+  const haloSprite = radialSprite([
+    [0, 'rgba(40,150,255,0.55)'], [0.45, 'rgba(40,150,255,0.35)'], [1, 'rgba(40,150,255,0)']]);
+  function sprite(ctx, img, x, y, size, alpha) {
+    if (alpha <= 0.003) return;
+    ctx.globalAlpha = clamp(alpha, 0, 1);
+    ctx.drawImage(img, x - size / 2, y - size / 2, size, size);
+    ctx.globalAlpha = 1;
+  }
+
+  // ---------- polyline path ----------
+  function Path(pts) {
+    this.pts = pts; this.cum = [0];
+    for (let i = 1; i < pts.length; i++)
+      this.cum.push(this.cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    this.len = this.cum[this.cum.length - 1];
+  }
+  Path.prototype.at = function (s) {
+    s = clamp(s, 0, this.len);
+    let i = 1;
+    while (i < this.cum.length - 1 && this.cum[i] < s) i++;
+    const s0 = this.cum[i - 1], s1 = this.cum[i], k = s1 > s0 ? (s - s0) / (s1 - s0) : 0;
+    const a = this.pts[i - 1], b = this.pts[i];
+    return [lerp(a[0], b[0], k), lerp(a[1], b[1], k)];
+  };
+  Path.prototype.slice = function (sa, sb) {
+    const out = [this.at(sa)];
+    for (let i = 0; i < this.cum.length; i++) if (this.cum[i] > sa && this.cum[i] < sb) out.push(this.pts[i]);
+    out.push(this.at(sb));
+    return out;
+  };
+  function curve(p0, c, p1, n) {
+    const pts = [];
+    for (let i = 0; i <= n; i++) {
+      const u = i / n, v = 1 - u;
+      pts.push([v * v * p0[0] + 2 * v * u * c[0] + u * u * p1[0], v * v * p0[1] + 2 * v * u * c[1] + u * u * p1[1]]);
+    }
+    return pts;
+  }
+
+  // ---------- layout ----------
+  const R_N = 23;
+  const inYs = [300, 375, 450, 525, 760];
+  const dotYs = [598, 624, 650, 676, 702];
+  const outYs = [410, 490, 570, 650];
+  const NN1 = { inX: 160, outX: 392, brX: 452, stubX: 502 };
+  const NN2 = { inX: 972, outX: 1204, brX: 1264, stubX: 1314 };
+  const MIDY = 530;
+  const SPH = { cx: 668, R: 100, ys: [245, 530, 815] };
+  const BR2 = { x: 848, y0: 330, y1: 730, stubX: 898 };
+
+  // Bloch projection (orthographic, azimuth a, elevation e)
+  const BA = 30 * Math.PI / 180, BE = 17 * Math.PI / 180;
+  const bR = [-Math.sin(BA), Math.cos(BA), 0];
+  const bU = [-Math.sin(BE) * Math.cos(BA), -Math.sin(BE) * Math.sin(BA), Math.cos(BE)];
+  const bD = [Math.cos(BE) * Math.cos(BA), Math.cos(BE) * Math.sin(BA), Math.sin(BE)];
+
+  // ---------- loss landscape ----------
+  const L = { cx: 1618, cy: 548, S: 188, Hz: 0.64, zBase: -1.62 };
+  const LA = 28 * Math.PI / 180, LE = 28 * Math.PI / 180;
+  const ca = Math.cos(LA), sa = Math.sin(LA), ce = Math.cos(LE), se = Math.sin(LE);
+  const g2 = (dx, dy, s) => Math.exp(-(dx * dx + dy * dy) / s);
+  function f0(x, y) {
+    return 1.3 * g2(x - 0.4, y - 0.55, 0.1)
+      + 0.5 * g2(x + 0.12, y - 0.88, 0.11)
+      + 0.62 * g2(x - 1.0, y + 0.95, 0.2)
+      + 0.42 * g2(x + 1.05, y - 0.92, 0.22)
+      - 0.85 * g2(x + 0.3, y + 0.4, 0.15)
+      - 0.55 * g2(x - 0.5, y + 0.3, 0.06)
+      - 0.45 * g2(x + 0.72, y - 0.15, 0.07)
+      + 0.085 * Math.sin(4.2 * x + 1) * Math.cos(3.6 * y + 0.4)
+      + 0.18 * y;
+  }
+  function dF(x, y) {
+    return 0.13 * Math.sin(2.3 * x + 0.6) * Math.cos(1.9 * y - 0.3)
+      - 0.16 * g2(x + 0.3, y + 0.4, 0.15)
+      + 0.1 * g2(x - 0.4, y - 0.55, 0.12);
+  }
+  const fz = (x, y, m) => f0(x, y) + m * dF(x, y);
+  function lproj(x, y, z) {
+    const u = x * ca - y * sa, v = x * sa + y * ca;
+    return [L.cx + L.S * u, L.cy - L.S * (v * se + z * L.Hz * ce)];
+  }
+
+  const N = 42;
+  let zmin = 1e9, zmax = -1e9;
+  for (let i = 0; i <= 80; i++) for (let j = 0; j <= 80; j++) {
+    const z = f0(-1 + 2 * i / 80, -1 + 2 * j / 80);
+    zmin = Math.min(zmin, z); zmax = Math.max(zmax, z);
+  }
+  const quads = [];
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+    const x = -1 + 2 * (i + 0.5) / N, y = -1 + 2 * (j + 0.5) / N;
+    quads.push({ i, j, v: x * sa + y * ca });
+  }
+  quads.sort((a, b) => b.v - a.v);
+
+  function jet(v) {
+    v = clamp(v, 0, 1);
+    const r = clamp(1.5 - Math.abs(4 * v - 3), 0, 1);
+    const g = clamp(1.5 - Math.abs(4 * v - 2), 0, 1);
+    const b = clamp(1.5 - Math.abs(4 * v - 1), 0, 1);
+    return [r * 255, g * 255, b * 255];
+  }
+  const LIGHT = (() => { const l = [-0.45, 0.35, 0.82], n = Math.hypot(...l); return l.map(c => c / n); })();
+
+  // contour lines of f0, drawn on the base plane (static)
+  const contours = [];
+  (function () {
+    const M = 72, levels = 15, grid = [];
+    for (let i = 0; i <= M; i++) { grid.push([]); for (let j = 0; j <= M; j++) grid[i].push(f0(-1 + 2 * i / M, -1 + 2 * j / M)); }
+    for (let k = 1; k <= levels; k++) {
+      const lv = zmin + (zmax - zmin) * k / (levels + 1), segs = [];
+      for (let i = 0; i < M; i++) for (let j = 0; j < M; j++) {
+        const c = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]];
+        const val = c.map(p => grid[p[0]][p[1]]);
+        const pts = [];
+        for (let e = 0; e < 4; e++) {
+          const a = e, b = (e + 1) % 4, va = val[a], vb = val[b];
+          if ((va < lv) !== (vb < lv)) {
+            const q = (lv - va) / (vb - va);
+            pts.push([-1 + 2 * lerp(c[a][0], c[b][0], q) / M, -1 + 2 * lerp(c[a][1], c[b][1], q) / M]);
+          }
+        }
+        if (pts.length === 2) segs.push(pts);
+        else if (pts.length === 4) { segs.push([pts[0], pts[1]]); segs.push([pts[2], pts[3]]); }
+      }
+      const col = jet(k / (levels + 1));
+      contours.push({ color: rgb(mixRGB(col, [255, 255, 255], 0.12), 0.85), segs: segs.map(s => s.map(p => lproj(p[0], p[1], L.zBase))) });
+    }
+  })();
+
+  // gradient-descent (with momentum) trajectory on f0
+  const traj = (function () {
+    let x = 0.268, y = 0.598, vx = 0, vy = 0;
+    const pts = [[x, y]], h = 1e-4;
+    for (let s = 0; s < 1500; s++) {
+      const gx = (f0(x + h, y) - f0(x - h, y)) / (2 * h), gy = (f0(x, y + h) - f0(x, y - h)) / (2 * h);
+      vx = 0.95 * vx - 0.0012 * gx; vy = 0.95 * vy - 0.0012 * gy;
+      x += vx; y += vy; pts.push([x, y]);
+      if (s > 60 && Math.hypot(vx, vy) < 2e-5) break;
+    }
+    // resample by arc length in parameter space
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    const total = cum[cum.length - 1], K = 220, out = [];
+    let idx = 1;
+    for (let k = 0; k <= K; k++) {
+      const s = total * k / K;
+      while (idx < cum.length - 1 && cum[idx] < s) idx++;
+      const q = cum[idx] > cum[idx - 1] ? (s - cum[idx - 1]) / (cum[idx] - cum[idx - 1]) : 0;
+      out.push([lerp(pts[idx - 1][0], pts[idx][0], q), lerp(pts[idx - 1][1], pts[idx][1], q)]);
+    }
+    return out;
+  })();
+  const trajStart = lproj(traj[0][0], traj[0][1], f0(traj[0][0], traj[0][1]) + 0.03);
+  const peakScreen = lproj(0.4, 0.55, f0(0.4, 0.55));
+
+  // ---------- timeline ----------
+  const numbers = ['0.42', '1.7', '0.03', '\u22120.8', '2.15'];
+  const numStart = i => 0.05 + 0.13 * i, NUM_DUR = 0.7;
+  const in1On = i => numStart(i) + NUM_DUR;
+  const out1On = j => 1.66 + 0.05 * j;
+  const sphOn = k => 2.62 + 0.05 * k;
+  const rotStart = k => 2.7 + 0.08 * k, ROT_DUR = 1.25;
+  const in2On = i => 4.8 + 0.07 * i;
+  const out2On = j => 5.42 + 0.05 * j;
+  const RET0 = 7.3, RET1 = 7.95;
+  const DESC0 = 6.42, DESC1 = 7.5;
+
+  const bloch = [
+    { th0: 0.55, ph0: 0.95, th1: 1.2, ph1: 0.95 + 2.2 },
+    { th0: 0.8, ph0: 1.35, th1: 0.32, ph1: 1.35 - 1.1 },
+    { th0: 0.42, ph0: 0.7, th1: 1.38, ph1: 0.7 + 2.55 }
+  ];
+  function blochState(k, t) {
+    const b = bloch[k];
+    const p = easeInOut((t - rotStart(k)) / ROT_DUR);
+    let th = lerp(b.th0, b.th1, p) + 0.18 * Math.sin(Math.PI * p);
+    let ph = lerp(b.ph0, b.ph1, p);
+    const r = easeInOut((t - RET0) / (RET1 - RET0));
+    return [lerp(th, b.th0, r), lerp(ph, b.ph0, r)];
+  }
+
+  // pulses: {path, t0, dur}
+  const pulses = [];
+  const addPulse = (pts, t0, dur, size) => pulses.push({ path: new Path(pts), t0, dur, size: size || 1 });
+  const in1Pos = i => [NN1.inX, inYs[i]], out1Pos = j => [NN1.outX, outYs[j]];
+  const in2Pos = i => [NN2.inX, inYs[i]], out2Pos = j => [NN2.outX, outYs[j]];
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) addPulse([in1Pos(i), out1Pos(j)], in1On(i) + 0.04, 0.52);
+  for (let j = 0; j < 4; j++)
+    addPulse([out1Pos(j), [NN1.brX, outYs[j]], [NN1.brX, MIDY], [NN1.stubX, MIDY]], 1.86 + 0.04 * j, 0.42);
+  for (let k = 0; k < 3; k++)
+    addPulse(curve([NN1.stubX, MIDY], [NN1.stubX + 34, MIDY], [SPH.cx - SPH.R, SPH.ys[k]], 16), 2.3 + 0.05 * k, 0.34);
+  for (let k = 0; k < 3; k++) {
+    const sx = SPH.cx + SPH.R, sy = SPH.ys[k];
+    const yEnt = clamp(sy, BR2.y0, BR2.y1);
+    const pts = sy === yEnt
+      ? [[sx, sy], [BR2.x, sy], [BR2.x, MIDY], [BR2.stubX, MIDY]]
+      : curve([sx, sy], [BR2.x - 30, sy], [BR2.x - 14, yEnt], 12).concat([[BR2.x, yEnt], [BR2.x, MIDY], [BR2.stubX, MIDY]]);
+    addPulse(pts, 4.0 + 0.04 * k, 0.46);
+  }
+  for (let i = 0; i < 5; i++)
+    addPulse(curve([BR2.stubX, MIDY], [BR2.stubX + 30, MIDY], in2Pos(i), 14), 4.46 + 0.07 * i, 0.34);
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) addPulse([in2Pos(i), out2Pos(j)], in2On(i) + 0.04, 0.5);
+  for (let j = 0; j < 4; j++)
+    addPulse([out2Pos(j), [NN2.brX, outYs[j]], [NN2.brX, MIDY], [NN2.stubX, MIDY]], 5.5 + 0.04 * j, 0.3);
+  addPulse(curve([NN2.stubX, MIDY], [NN2.stubX + 170, trajStart[1] - 150], trajStart, 40), 5.9, 0.32, 1.25);
+
+  // ---------- drawing primitives ----------
+  function line(ctx, a, b) { ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+  function poly(ctx, pts) { ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]); }
+  function arrow(ctx, a, b, head, width, color) {
+    const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    const bb = [b[0] - Math.cos(ang) * head * 0.8, b[1] - Math.sin(ang) * head * 0.8];
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round';
+    line(ctx, a, bb);
+    ctx.fillStyle = color; ctx.beginPath();
+    ctx.moveTo(b[0], b[1]);
+    ctx.lineTo(b[0] - head * Math.cos(ang - 0.38), b[1] - head * Math.sin(ang - 0.38));
+    ctx.lineTo(b[0] - head * Math.cos(ang + 0.38), b[1] - head * Math.sin(ang + 0.38));
+    ctx.closePath(); ctx.fill();
+  }
+
+  function drawNeuron(ctx, x, y, act) {
+    act = clamp(act, 0, 1);
+    if (act > 0.01) sprite(ctx, haloSprite, x, y, R_N * 5.4, act);
+    const r = R_N * (1 + 0.07 * act);
+    ctx.fillStyle = rgb(mixRGB(NEURON, NEURON_LIT, act));
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    if (act > 0.01) {
+      const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, 0, x, y, r);
+      g.addColorStop(0, `rgba(255,255,255,${(0.75 * act).toFixed(3)})`);
+      g.addColorStop(0.55, `rgba(255,255,255,${(0.15 * act).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  function drawPulse(ctx, p, t) {
+    const q = (t - p.t0) / p.dur;
+    if (q < 0 || q > 1) return;
+    const e = 0.35 * smooth(q) + 0.65 * q;
+    const s = e * p.path.len, trail = 70 * p.size;
+    const fade = Math.min(1, q / 0.1) * Math.min(1, (1 - q) / 0.12);
+    const head = p.path.at(s), s0 = Math.max(0, s - trail);
+    if (s - s0 > 1) {
+      const pts = p.path.slice(s0, s), tail = pts[0];
+      const gr = ctx.createLinearGradient(tail[0], tail[1], head[0], head[1]);
+      gr.addColorStop(0, rgb(GLOW, 0));
+      gr.addColorStop(1, rgb(GLOW, 0.85 * fade));
+      ctx.strokeStyle = gr; ctx.lineWidth = 3.4 * p.size; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      poly(ctx, pts); ctx.stroke();
+    }
+    sprite(ctx, pulseSprite, head[0], head[1], 38 * p.size, fade);
+  }
+
+  function drawNetwork(ctx, net, inAct, outAct) {
+    ctx.strokeStyle = INK; ctx.lineWidth = 1.9; ctx.lineCap = 'round';
+    for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) line(ctx, [net.inX, inYs[i]], [net.outX, outYs[j]]);
+  }
+  function drawNetworkNodes(ctx, net, inAct, outAct) {
+    for (let i = 0; i < 5; i++) drawNeuron(ctx, net.inX, inYs[i], inAct[i]);
+    ctx.fillStyle = rgb(NEURON);
+    dotYs.forEach(y => { ctx.beginPath(); ctx.arc(net.inX, y, 3.6, 0, Math.PI * 2); ctx.fill(); });
+    for (let j = 0; j < 4; j++) drawNeuron(ctx, net.outX, outYs[j], outAct[j]);
+  }
+  function bracket(ctx, x, y0, y1, stubX, midY) {
+    ctx.strokeStyle = INK; ctx.lineWidth = 2.2; ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+    ctx.beginPath(); ctx.moveTo(x - 13, y0); ctx.lineTo(x, y0); ctx.lineTo(x, y1); ctx.lineTo(x - 13, y1); ctx.stroke();
+    line(ctx, [x, midY], [stubX, midY]);
+  }
+
+  // ---------- Bloch sphere ----------
+  function hatLetter(ctx, ch, x, y, size) {
+    ctx.font = `italic ${size}px ${SERIF}`; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = INK; ctx.fillText(ch, x, y);
+    const top = y - size * 0.62;
+    ctx.strokeStyle = INK; ctx.lineWidth = 1.3; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(x - size * 0.2 + 1, top - 2); ctx.lineTo(x + 1, top - size * 0.2 - 2); ctx.lineTo(x + size * 0.2 + 1, top - 2); ctx.stroke();
+  }
+  function ket(ctx, x, y, size) {
+    ctx.font = `${size}px ${SERIF}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    x -= size * 0.55;
+    ctx.fillStyle = INK;
+    ctx.fillText('|', x, y);
+    const w1 = ctx.measureText('|').width;
+    ctx.font = `italic ${size}px ${SERIF}`;
+    ctx.fillText('\u03C8', x + w1 + 1, y);
+    const w2 = ctx.measureText('\u03C8').width;
+    const bx = x + w1 + w2 + 3, h = size * 0.46;
+    ctx.strokeStyle = INK; ctx.lineWidth = 1.4; ctx.lineJoin = 'miter';
+    ctx.beginPath(); ctx.moveTo(bx, y - h); ctx.lineTo(bx + size * 0.2, y); ctx.lineTo(bx, y + h); ctx.stroke();
+  }
+  function drawBloch(ctx, k, t) {
+    const cx = SPH.cx, cy = SPH.ys[k], R = SPH.R;
+    const act = env(t, sphOn(k), 0.18, 1.25, 0.6);
+    const P = (x, y, z) => [cx + R * (x * bR[0] + y * bR[1] + z * bR[2]), cy - R * (x * bU[0] + y * bU[1] + z * bU[2])];
+    const [th, ph] = blochState(k, t);
+
+    // halo + body
+    if (act > 0.01) sprite(ctx, haloSprite, cx, cy, R * 2.9, act * 0.55);
+    const body = ctx.createRadialGradient(cx - R * 0.38, cy - R * 0.42, R * 0.05, cx, cy, R);
+    body.addColorStop(0, '#ffffff');
+    body.addColorStop(1, rgb(mixRGB([240, 244, 249], [214, 234, 255], act)));
+    ctx.fillStyle = body; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = rgb(mixRGB([40, 44, 52], [24, 120, 235], act)); ctx.lineWidth = 1.5 + 0.6 * act;
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
+
+    // equator: back half lighter
+    const eq = (a0, a1) => { const pts = []; for (let i = 0; i <= 48; i++) { const s = lerp(a0, a1, i / 48); pts.push(P(Math.cos(s), Math.sin(s), 0)); } return pts; };
+    ctx.setLineDash([6, 5]); ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(40,44,52,0.35)'; poly(ctx, eq(BA + Math.PI / 2, BA + 3 * Math.PI / 2)); ctx.stroke();
+    ctx.strokeStyle = 'rgba(40,44,52,0.8)'; poly(ctx, eq(BA - Math.PI / 2, BA + Math.PI / 2)); ctx.stroke();
+    ctx.setLineDash([]);
+
+    // axes
+    const O = P(0, 0, 0);
+    arrow(ctx, O, P(0, 0, 1.2), 10, 1.3, INK);
+    arrow(ctx, O, P(0, 1.32, 0), 10, 1.3, INK);
+    arrow(ctx, O, P(1.25, 0, 0), 10, 1.3, INK);
+    const zt = P(0, 0, 1.2), yt = P(0, 1.32, 0), xt = P(1.25, 0, 0);
+    hatLetter(ctx, 'z', zt[0] - 15, zt[1] + 14, 21);
+    hatLetter(ctx, 'y', yt[0] + 14, yt[1] + 19, 21);
+    hatLetter(ctx, 'x', xt[0] - 6, xt[1] + 24, 21);
+
+    // state vector geometry
+    const sx = Math.sin(th) * Math.cos(ph), sy = Math.sin(th) * Math.sin(ph), sz = Math.cos(th);
+    const tip = P(sx, sy, sz), foot = P(sx, sy, 0);
+    ctx.setLineDash([4, 4]); ctx.lineWidth = 1.1; ctx.strokeStyle = 'rgba(40,44,52,0.55)';
+    line(ctx, tip, foot); line(ctx, O, foot);
+    ctx.setLineDash([]);
+
+    // phi arc (in xy-plane) and theta arc (in the psi-z plane)
+    const phiArc = []; for (let i = 0; i <= 40; i++) { const s = ph * i / 40; phiArc.push(P(0.3 * Math.cos(s), 0.3 * Math.sin(s), 0)); }
+    const thArc = []; for (let i = 0; i <= 30; i++) { const s = th * i / 30; thArc.push(P(0.3 * Math.sin(s) * Math.cos(ph), 0.3 * Math.sin(s) * Math.sin(ph), 0.3 * Math.cos(s))); }
+    ctx.strokeStyle = rgb(mixRGB([40, 44, 52], [24, 120, 235], act * 0.8)); ctx.lineWidth = 1.3;
+    poly(ctx, phiArc); ctx.stroke(); poly(ctx, thArc); ctx.stroke();
+    ctx.font = `italic 19px ${SERIF}`; ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const lp = P(0.46 * Math.cos(ph / 2), 0.46 * Math.sin(ph / 2), 0);
+    ctx.fillText('\u03C6', lp[0], lp[1] + 4);
+    const lt = P(0.44 * Math.sin(th / 2) * Math.cos(ph), 0.44 * Math.sin(th / 2) * Math.sin(ph), 0.44 * Math.cos(th / 2));
+    ctx.fillText('\u03B8', lt[0] + 6, lt[1]);
+
+    // tip trail while rotating
+    const rotAct = env(t, rotStart(k) - 0.05, 0.1, ROT_DUR - 0.05, 0.4) + env(t, RET0, 0.1, 0.3, 0.2) * 0.6;
+    if (rotAct > 0.01) {
+      ctx.lineCap = 'round';
+      for (let i = 1; i <= 14; i++) {
+        const [a0, b0] = blochState(k, t - (i - 1) * 0.035), [a1, b1] = blochState(k, t - i * 0.035);
+        const p0 = P(Math.sin(a0) * Math.cos(b0), Math.sin(a0) * Math.sin(b0), Math.cos(a0));
+        const p1 = P(Math.sin(a1) * Math.cos(b1), Math.sin(a1) * Math.sin(b1), Math.cos(a1));
+        ctx.strokeStyle = rgb(GLOW, rotAct * 0.7 * (1 - i / 15)); ctx.lineWidth = 3.2 * (1 - i / 18);
+        line(ctx, p0, p1);
+      }
+    }
+
+    // state vector
+    arrow(ctx, O, tip, 13, 2.4, INK);
+    ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(O[0], O[1], 2.6, 0, Math.PI * 2); ctx.fill();
+    sprite(ctx, pulseSprite, tip[0], tip[1], 34, act * 0.9);
+    const dir = [tip[0] - O[0], tip[1] - O[1]], dl = Math.hypot(dir[0], dir[1]) || 1;
+    let lx = tip[0] + dir[0] / dl * 26, ly = tip[1] + dir[1] / dl * 16;
+    const vert = 1 - smooth((Math.abs(dir[0] / dl) - 0.25) / 0.35);
+    lx += vert * 22; ly += vert * 8;
+    ket(ctx, lx, ly - 2, 21);
+  }
+
+  // ---------- loss landscape ----------
+  function drawLandscape(ctx, t) {
+    const dp = clamp((t - DESC0) / (T - DESC0), 0, 1);
+    const m = Math.pow(Math.sin(Math.PI * dp), 2) * 1.0;
+
+    // base plane with contour plot
+    const c0 = lproj(-1, -1, L.zBase), c1 = lproj(1, -1, L.zBase), c2 = lproj(1, 1, L.zBase), c3 = lproj(-1, 1, L.zBase);
+    ctx.fillStyle = '#f7f9fc'; ctx.strokeStyle = '#d5dbe4'; ctx.lineWidth = 1.2;
+    poly(ctx, [c0, c1, c2, c3]); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.lineWidth = 1.2;
+    contours.forEach(c => {
+      ctx.strokeStyle = c.color; ctx.beginPath();
+      c.segs.forEach(s => { ctx.moveTo(s[0][0], s[0][1]); ctx.lineTo(s[1][0], s[1][1]); });
+      ctx.stroke();
+    });
+
+    // surface vertices
+    const V = [], Z = [];
+    for (let i = 0; i <= N; i++) {
+      V.push([]); Z.push([]);
+      for (let j = 0; j <= N; j++) {
+        const x = -1 + 2 * i / N, y = -1 + 2 * j / N, z = fz(x, y, m);
+        Z[i].push(z); V[i].push(lproj(x, y, z));
+      }
+    }
+    const cell = 2 / N;
+    ctx.lineWidth = 0.75; ctx.strokeStyle = 'rgba(18,22,32,0.55)'; ctx.lineJoin = 'round';
+    for (let q = 0; q < quads.length; q++) {
+      const { i, j } = quads[q];
+      const za = Z[i][j], zb = Z[i + 1][j], zc = Z[i + 1][j + 1], zd = Z[i][j + 1];
+      const zm = (za + zb + zc + zd) / 4;
+      // normal from diagonals (height scaled like the projection)
+      const hz = L.Hz;
+      const ux = cell, uz = ((zb + zc) - (za + zd)) / 2 * hz;
+      const vy = cell, vz = ((zc + zd) - (za + zb)) / 2 * hz;
+      let nx = -uz * vy, ny = -ux * vz, nz = ux * vy;
+      const nl = Math.hypot(nx, ny, nz); nx /= nl; ny /= nl; nz /= nl;
+      const lam = Math.max(0, nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2]);
+      const shade = 0.66 + 0.4 * lam;
+      const col = jet((zm - zmin) / (zmax - zmin));
+      ctx.fillStyle = rgb([Math.min(255, col[0] * shade + 14), Math.min(255, col[1] * shade + 14), Math.min(255, col[2] * shade + 20)]);
+      const a = V[i][j], b = V[i + 1][j], c = V[i + 1][j + 1], d = V[i][j + 1];
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+    }
+
+    // trajectory
+    const fadeOut = 1 - smooth((t - 7.62) / 0.33);
+    const appear = smooth((t - 6.19) / 0.12);
+    const alpha = appear * fadeOut;
+    if (alpha > 0.005) {
+      const raw = clamp((t - DESC0) / (DESC1 - DESC0), 0, 1);
+      const prog = 1 - Math.pow(1 - raw, 2.1);
+      const n = Math.max(1, Math.round(prog * (traj.length - 1)));
+      const pts = [];
+      for (let k = 0; k <= n; k++) { const p = traj[k]; pts.push(lproj(p[0], p[1], fz(p[0], p[1], m) + 0.03)); }
+      // exact head interpolation
+      const fk = prog * (traj.length - 1), k0 = Math.floor(fk), k1 = Math.min(traj.length - 1, k0 + 1), w = fk - k0;
+      const hx = lerp(traj[k0][0], traj[k1][0], w), hy = lerp(traj[k0][1], traj[k1][1], w);
+      const head = lproj(hx, hy, fz(hx, hy, m) + 0.03);
+      pts[pts.length - 1] = head;
+      ctx.globalAlpha = alpha;
+      if (pts.length > 1) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        poly(ctx, pts); ctx.stroke();
+        ctx.strokeStyle = INK; ctx.lineWidth = 3.4;
+        poly(ctx, pts); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      const moving = raw > 0 && raw < 1 ? 1 : 0.55;
+      sprite(ctx, pulseSprite, head[0], head[1], 46, alpha * moving * 0.9);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = INK; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(head[0], head[1], 7.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.globalAlpha = 1;
+      // convergence ripple
+      const rp = (t - DESC1 + 0.12) / 0.55;
+      if (rp > 0 && rp < 1) {
+        ctx.strokeStyle = rgb(GLOW, 0.8 * (1 - rp) * fadeOut); ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.ellipse(head[0], head[1], 10 + 42 * rp, (10 + 42 * rp) * 0.45, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+  }
+
+  function glowLabel(ctx, text, x, y, g, glowCol, align) {
+    ctx.save();
+    ctx.font = `500 31px ${SANS}`; ctx.textAlign = align || 'center'; ctx.textBaseline = 'middle';
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 7; ctx.lineJoin = 'round';
+    ctx.strokeText(text, x, y);
+    if (g > 0.01) {
+      ctx.shadowColor = rgb(glowCol, 0.95 * g); ctx.shadowBlur = 24 * g;
+      ctx.fillStyle = rgb(mixRGB([21, 24, 29], glowCol, 0.85 * g));
+      ctx.fillText(text, x, y);
+      ctx.fillText(text, x, y);
+      ctx.shadowBlur = 0; ctx.shadowColor = 'rgba(0,0,0,0)';
+    }
+    ctx.fillStyle = rgb(mixRGB([21, 24, 29], glowCol, 0.85 * g));
+    ctx.fillText(text, x, y);
+    ctx.restore();
+  }
+
+  // ---------- frame ----------
+  function draw(ctx, t) {
+    t = ((t % T) + T) % T;
+    ctx.save();
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
+
+    const in1 = [0, 1, 2, 3, 4].map(i => env(t, in1On(i), 0.12, 0.25, 0.9));
+    const out1 = [0, 1, 2, 3].map(j => env(t, out1On(j), 0.12, 0.3, 0.9));
+    const in2 = [0, 1, 2, 3, 4].map(i => env(t, in2On(i), 0.12, 0.25, 0.9));
+    const out2 = [0, 1, 2, 3].map(j => env(t, out2On(j), 0.12, 0.3, 0.9));
+
+    drawNetwork(ctx, NN1); drawNetwork(ctx, NN2);
+    bracket(ctx, NN1.brX, outYs[0], outYs[3], NN1.stubX, MIDY);
+    bracket(ctx, BR2.x, BR2.y0, BR2.y1, BR2.stubX, MIDY);
+    bracket(ctx, NN2.brX, outYs[0], outYs[3], NN2.stubX, MIDY);
+
+    drawLandscape(ctx, t);
+    for (let k = 0; k < 3; k++) drawBloch(ctx, k, t);
+
+    pulses.forEach(p => drawPulse(ctx, p, t));
+    drawNetworkNodes(ctx, NN1, in1, out1);
+    drawNetworkNodes(ctx, NN2, in2, out2);
+
+    // incoming numbers
+    for (let i = 0; i < 5; i++) {
+      const q = (t - numStart(i)) / NUM_DUR;
+      if (q < 0 || q > 1) continue;
+      const e = 1 - Math.pow(1 - q, 2);
+      const x = lerp(-50, NN1.inX - 4, e), y = inYs[i];
+      const a = Math.min(1, q / 0.15) * (1 - smooth((q - 0.72) / 0.28));
+      const sc = 1 - 0.45 * smooth((q - 0.6) / 0.4);
+      ctx.save();
+      ctx.font = `600 ${Math.round(27 * sc)}px ${SANS}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.globalAlpha = a;
+      ctx.shadowColor = rgb(GLOW, 0.9); ctx.shadowBlur = 16;
+      ctx.fillStyle = '#0f6fe0'; ctx.fillText(numbers[i], x, y);
+      ctx.shadowBlur = 0; ctx.shadowColor = 'rgba(0,0,0,0)';
+      ctx.fillText(numbers[i], x, y);
+      ctx.restore();
+    }
+
+    // labels
+    const gLoss = env(t, 6.12, 0.15, 0.35, 0.55);
+    const gUpd = env(t, 7.1, 0.15, 0.3, 0.45);
+    glowLabel(ctx, 'Compute Loss', peakScreen[0] - 10, peakScreen[1] - 62, gLoss, [226, 60, 40]);
+    glowLabel(ctx, 'Update', 1898, 632, gUpd, [24, 120, 235], 'right');
+    glowLabel(ctx, 'Parameters', 1898, 670, gUpd, [24, 120, 235], 'right');
+    ctx.restore();
+  }
+
+  return { W, H, T, draw, _debug: { traj, zmin, zmax, trajStart, peakScreen } };
+}
+if (typeof module !== 'undefined') module.exports = createHQNN;
+
+</script>
+<script>
+(function () {
+  const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+  const stage = document.getElementById('stage');
+  const playBtn = document.getElementById('play'), playIcon = document.getElementById('playIcon');
+  const scrub = document.getElementById('scrub'), timeEl = document.getElementById('time');
+  const fsBtn = document.getElementById('fs');
+  const anim = createHQNN({ makeCanvas: (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; } });
+
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let playing = !reduce, t = reduce ? 7.3 : 0, last = null, dragging = false;
+
+  function resize() {
+    const r = cv.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(320, Math.min(2560, Math.round(r.width * dpr)));
+    const h = Math.round(w * 9 / 16);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    render();
+  }
+  function render() {
+    ctx.setTransform(cv.width / anim.W, 0, 0, cv.height / anim.H, 0, 0);
+    anim.draw(ctx, t);
+    if (!dragging) scrub.value = Math.round(t * 1000);
+    timeEl.textContent = t.toFixed(1) + ' / ' + anim.T.toFixed(1) + ' s';
+  }
+  function setIcon() {
+    playIcon.innerHTML = playing
+      ? '<rect x="3" y="2" width="3.5" height="12" rx="1"/><rect x="9.5" y="2" width="3.5" height="12" rx="1"/>'
+      : '<path d="M4 2.2v11.6c0 .6.7 1 1.2.6l8.4-5.8c.4-.3.4-1 0-1.3L5.2 1.6C4.7 1.3 4 1.6 4 2.2z"/>';
+    playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+  }
+  function frame(now) {
+    if (playing && !dragging) {
+      if (last !== null) t = (t + Math.min(0.1, (now - last) / 1000)) % anim.T;
+      last = now;
+      render();
+    } else last = null;
+    requestAnimationFrame(frame);
+  }
+  function toggle() { playing = !playing; setIcon(); }
+
+  playBtn.addEventListener('click', toggle);
+  scrub.addEventListener('input', () => { dragging = true; t = scrub.value / 1000; render(); });
+  scrub.addEventListener('change', () => { dragging = false; });
+  scrub.addEventListener('pointerup', () => { dragging = false; });
+  fsBtn.addEventListener('click', () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (stage.requestFullscreen) stage.requestFullscreen().catch(() => {});
+  });
+  document.addEventListener('fullscreenchange', () => setTimeout(resize, 50));
+  document.addEventListener('keydown', e => {
+    if (e.code === 'Space' && e.target.tagName !== 'BUTTON' && e.target.tagName !== 'INPUT') { e.preventDefault(); toggle(); }
+  });
+  if (!document.fullscreenEnabled) fsBtn.hidden = true;
+  window.addEventListener('resize', resize);
+
+  setIcon();
+  const fonts = document.fonts ? Promise.race([
+    Promise.all(['500 31px Inter', '600 27px Inter', '21px "STIX Two Text"', 'italic 21px "STIX Two Text"'].map(f => document.fonts.load(f))),
+    new Promise(r => setTimeout(r, 1500))
+  ]) : Promise.resolve();
+  resize();
+  fonts.then(() => { resize(); requestAnimationFrame(frame); });
+})();
+</script>
+</body>
+</html>

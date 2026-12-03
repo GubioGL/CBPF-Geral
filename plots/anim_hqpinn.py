@@ -1,11 +1,11 @@
-"""README animation (animated SVG, plays inside <img> on GitHub): the HQPINN, a fixed quantum layer between two classical
-networks, and the viscous Burgers solution it learns, with the real-QPU results at T = 0.1 (ibm_berlin) and T = 1
-(ibm_aachen).
+"""README animation, right half (animated SVG, plays inside <img> on GitHub): the viscous Burgers solution the HQPINN
+learns, with the real-QPU results at T = 0.1 (ibm_berlin) and T = 1 (ibm_aachen). The left half, the network, is
+plots/anim_network.py.
 
     .venv/bin/python plots/anim_hqpinn.py      ->  plots/hqpinn_burgers.svg
 
 Animation by CSS only (as docs/assets/hero-animado.svg of GubioGL/q-learning): the curve u(x,t) is a flipbook of frames,
-each shown during its slot of the cycle; the pulse runs through the network on its own loop. With prefers-reduced-motion
+each shown during its slot of the cycle. With prefers-reduced-motion
 the last frame (t = 1) is shown still.
 Data: FDM reference from src/main/functions.py (solve_burgers_fd, nu = 0.01); QPU profiles from
 data/forward/quantico/qpu_ibm_berlin_T_0.1_perfil.csv and qpu_ibm_aachen_T_1_perfil.csv (column u_qpu).
@@ -23,13 +23,12 @@ sys.path.insert(0, str(HERE.parent / "src"))
 from main.functions import solve_burgers_fd  # noqa: E402
 
 INK, INK2, MUTED, GRID, SURFACE = "#0b0b0b", "#52514e", "#8a8984", "#e6e5e1", "#ffffff"
-C_NET, C_QPU, C_QPU_LIGHT = "#dbe8f8", "#eb6834", "#fde3d6"
-W, H = 1200, 440
+C_QPU = "#eb6834"
+W, H = 600, 440
 DURATION = 9.0                              # s per cycle of the curve
-PULSE = 1.6                                 # s per pass of the pulse through the network
 QPU_CASES = {0.1: ("ibm_berlin", "qpu_ibm_berlin_T_0.1_perfil.csv"), 1.0: ("ibm_aachen", "qpu_ibm_aachen_T_1_perfil.csv")}
 HOLD = 14                                   # frames held at each QPU time
-PX0, PX1, PY0, PY1 = 700, 1160, 60, 380    # plot box (svg px): x in [0, 1], u in [-1.15, 1.15]
+PX0, PX1, PY0, PY1 = 100, 560, 60, 380    # plot box (svg px): x in [0, 1], u in [-1.15, 1.15]
 
 
 def frame_times():
@@ -55,39 +54,6 @@ def visible(start, stop, n):
     before = f"0%,{a - 0.01:.3f}%{{opacity:0}}" if start else ""
     after = f"{b:.3f}%,100%{{opacity:0}}" if stop < n else "100%{opacity:1}"
     return f"{before}{a:.3f}%,{b - 0.01:.3f}%{{opacity:1}}{after}"
-
-
-def architecture():
-    """(x, t) -> pre-net -> fixed quantum layer (RY encoding + CNOT brickwork, <Z> readout) -> post-net -> u."""
-    s = []
-
-    def box(x, y, w, h, text, fill, size=20):
-        s.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="12" fill="{fill}" stroke="{INK2}" stroke-width="1.5"/>')
-        for i, line in enumerate(text.split("\n")):
-            dy = (i - (text.count("\n")) / 2) * (size + 4)
-            s.append(f'<text x="{x + w / 2}" y="{y + h / 2 + dy}" class="t" font-size="{size}">{line}</text>')
-
-    box(20, 185, 90, 70, "(<tspan font-style=\"italic\">x</tspan>, <tspan font-style=\"italic\">t</tspan>)", SURFACE)
-    box(140, 150, 110, 140, "pre-net\n(trained)", C_NET, 18)
-    box(510, 150, 110, 140, "post-net\n(trained)", C_NET, 18)
-    ys = np.linspace(110, 330, 4)
-    for y in ys:
-        s.append(f'<line x1="280" y1="{y}" x2="480" y2="{y}" stroke="{INK2}" stroke-width="1.5"/>')
-        box(292, y - 17, 46, 34, "R<tspan baseline-shift=\"sub\" font-size=\"12\">Y</tspan>", C_QPU_LIGHT, 17)
-        box(426, y - 17, 50, 34, "⟨Z⟩", C_QPU_LIGHT, 17)
-    for x, pairs in ((362, ((0, 1), (2, 3))), (400, ((1, 2),))):        # brickwork of CNOTs
-        for a, b in pairs:
-            s.append(f'<line x1="{x}" y1="{ys[a]}" x2="{x}" y2="{ys[b]}" stroke="{INK}" stroke-width="1.8"/>')
-            s.append(f'<circle cx="{x}" cy="{ys[a]}" r="5" fill="{INK}"/>')
-            s.append(f'<circle cx="{x}" cy="{ys[b]}" r="11" fill="{SURFACE}" stroke="{INK}" stroke-width="1.8"/>')
-            s.append(f'<path d="M{x - 11},{ys[b]} h22 M{x},{ys[b] - 11} v22" stroke="{INK}" stroke-width="1.8"/>')
-    s.append(f'<text x="380" y="52" class="t" font-size="17" fill="{C_QPU}">fixed quantum layer</text>')
-    s.append(f'<text x="380" y="74" class="t" font-size="15" fill="{C_QPU}">(no trainable parameters)</text>')
-    s.append(f'<text x="380" y="385" class="t" font-size="15" fill="{INK2}">10 qubits on the QPU, one job per epoch</text>')
-    for x0, x1 in ((110, 140), (250, 280), (480, 510)):
-        s.append(f'<path d="M{x0},220 L{x1 - 2},220" stroke="{INK2}" stroke-width="1.5" marker-end="url(#arrow)"/>')
-    s.append(f'<circle cx="0" cy="220" r="11" fill="{C_QPU}" opacity="0.55" class="pulse"/>')
-    return s
 
 
 def plot_axes():
@@ -148,20 +114,16 @@ def main():
     style = (".t{font-family:Arial,Helvetica,'DejaVu Sans',sans-serif;text-anchor:middle;"
              "dominant-baseline:central}"
              ".fr{opacity:0}"
-             f"@keyframes pulse{{from{{transform:translateX(65px)}}to{{transform:translateX(565px)}}}}"
-             f".pulse{{animation:pulse {PULSE}s linear infinite}}"
              + "".join(css)
-             + "@media (prefers-reduced-motion:reduce){.fr,.pulse,[class^=q],[class^=n],[class*=' n']{animation:none}"
+             + "@media (prefers-reduced-motion:reduce){.fr,[class^=q],[class^=n],[class*=' n']{animation:none}"
              f".{last_frame}{{opacity:1}}.n0{{opacity:0}}.q0{{opacity:.25}}}}")
     svg = "\n".join([
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" '
-        'aria-label="HQPINN: a fixed quantum layer between two classical networks learns the viscous Burgers solution; '
+        'aria-label="the viscous Burgers solution u(x, t) evolving from a sine to a shock; '
         'the points are the HQPINN trained with ibm_berlin (T = 0.1) and ibm_aachen (T = 1) in the loop">',
         f"<style>{style}</style>",
-        f'<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">'
-        f'<path d="M0,0 L10,5 L0,10 z" fill="{INK2}"/></marker></defs>',
         f'<rect width="{W}" height="{H}" fill="{SURFACE}"/>',
-        *architecture(), *plot_axes(), *frames, *qpu, "</svg>"])
+        *plot_axes(), *frames, *qpu, "</svg>"])
     out = HERE / "hqpinn_burgers.svg"
     out.write_text(svg, encoding="utf-8")
     ET.fromstring(svg)                                                     # self-check: well-formed XML
